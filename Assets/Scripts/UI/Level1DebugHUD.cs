@@ -20,8 +20,19 @@ public class Level1DebugHUD : MonoBehaviour
     [SerializeField] private GameObject gameOverPanel;
     [SerializeField] private Button restartButton;
 
+    private static readonly string[] CachedFirePercentStrings = BuildPercentCache();
+    private static readonly string[] CachedMessagesStrings = BuildMessagesCache();
+
+    private int lastDisplayedFirePercent = -1;
+    private int lastDisplayedMessages = -1;
+    private RoomPhase lastDisplayedPhase = (RoomPhase)(-1);
+
     private void Awake()
     {
+        if (roomStateManager == null) roomStateManager = FindFirstObjectByType<RoomStateManager>();
+        if (fireController == null) fireController = FindFirstObjectByType<FireController>();
+        if (telegraph == null) telegraph = FindFirstObjectByType<Telegraph>();
+
         if (gameOverPanel != null)
         {
             gameOverPanel.SetActive(false);
@@ -35,17 +46,39 @@ public class Level1DebugHUD : MonoBehaviour
 
     private void OnEnable()
     {
+        if (roomStateManager != null)
+        {
+            roomStateManager.OnPhaseChanged += HandlePhaseChanged;
+        }
+
         if (fireController != null)
         {
+            fireController.OnFireLevelChanged += HandleFireLevelChanged;
             fireController.OnBurnoutGameOver += HandleBurnoutGameOver;
+        }
+
+        if (telegraph != null)
+        {
+            telegraph.OnPendingMessagesChanged += HandlePendingMessagesChanged;
         }
     }
 
     private void OnDisable()
     {
+        if (roomStateManager != null)
+        {
+            roomStateManager.OnPhaseChanged -= HandlePhaseChanged;
+        }
+
         if (fireController != null)
         {
+            fireController.OnFireLevelChanged -= HandleFireLevelChanged;
             fireController.OnBurnoutGameOver -= HandleBurnoutGameOver;
+        }
+
+        if (telegraph != null)
+        {
+            telegraph.OnPendingMessagesChanged -= HandlePendingMessagesChanged;
         }
     }
 
@@ -57,34 +90,76 @@ public class Level1DebugHUD : MonoBehaviour
         }
     }
 
-    private void Update()
+    private void Start()
     {
-        // Наивная реализация прототипа: поиск менеджеров и полная пересборка строк UI каждый кадр
-        RoomStateManager rsm = FindFirstObjectByType<RoomStateManager>();
-        FireController fc = FindFirstObjectByType<FireController>();
-        Telegraph tel = FindFirstObjectByType<Telegraph>();
-
-        if (rsm != null && phaseText != null)
+        if (roomStateManager != null)
         {
-            phaseText.text = "Фаза: " + GetPhaseLabel(rsm.CurrentPhase) + " (" + Time.frameCount + ")";
+            HandlePhaseChanged(roomStateManager.CurrentPhase);
         }
 
-        if (fc != null)
+        if (fireController != null)
         {
-            if (fireFillImage != null)
-            {
-                fireFillImage.fillAmount = Mathf.Clamp01(fc.FireNormalized);
-            }
-
-            if (fireText != null)
-            {
-                fireText.text = "Огонь: " + (fc.FireNormalized * 100f).ToString("F1") + "%";
-            }
+            HandleFireLevelChanged(fireController.CurrentFireLevel, fireController.FireNormalized);
         }
 
-        if (tel != null && messagesText != null)
+        if (telegraph != null)
         {
-            messagesText.text = "Ожидают ответа: " + tel.PendingMessagesCount;
+            HandlePendingMessagesChanged(telegraph.PendingMessagesCount);
+        }
+    }
+
+    private void HandlePhaseChanged(RoomPhase phase)
+    {
+        if (phase == lastDisplayedPhase || phaseText == null)
+        {
+            return;
+        }
+
+        lastDisplayedPhase = phase;
+        phaseText.text = GetPhaseHeader(phase);
+    }
+
+    private void HandleFireLevelChanged(float fireLevel, float normalized)
+    {
+        float clamped = Mathf.Clamp01(normalized);
+        int percent = Mathf.RoundToInt(clamped * 100f);
+        if (percent == lastDisplayedFirePercent)
+        {
+            return;
+        }
+
+        lastDisplayedFirePercent = percent;
+
+        if (fireFillImage != null)
+        {
+            fireFillImage.fillAmount = clamped;
+        }
+
+        if (fireText != null)
+        {
+            fireText.text = CachedFirePercentStrings[percent];
+        }
+    }
+
+    private void HandlePendingMessagesChanged(int count)
+    {
+        if (count == lastDisplayedMessages)
+        {
+            return;
+        }
+
+        lastDisplayedMessages = count;
+
+        if (messagesText != null)
+        {
+            if (count >= 0 && count < CachedMessagesStrings.Length)
+            {
+                messagesText.text = CachedMessagesStrings[count];
+            }
+            else
+            {
+                messagesText.text = "Ожидают ответа: " + count;
+            }
         }
     }
 
@@ -109,20 +184,37 @@ public class Level1DebugHUD : MonoBehaviour
         }
     }
 
-    private static string GetPhaseLabel(RoomPhase phase)
+    private static string GetPhaseHeader(RoomPhase phase)
     {
         switch (phase)
         {
-            case RoomPhase.Balance:
-                return "Баланс";
-            case RoomPhase.Escalation:
-                return "Эскалация";
-            case RoomPhase.Anhedonia:
-                return "Ангедония";
-            case RoomPhase.Resolution:
-                return "Разрешение";
-            default:
-                return phase.ToString();
+            case RoomPhase.Balance: return "Фаза: Баланс";
+            case RoomPhase.Escalation: return "Фаза: Эскалация";
+            case RoomPhase.Anhedonia: return "Фаза: Ангедония";
+            case RoomPhase.Resolution: return "Фаза: Разрешение";
+            default: return "Фаза: Баланс";
         }
+    }
+
+    private static string[] BuildPercentCache()
+    {
+        string[] arr = new string[101];
+        for (int i = 0; i <= 100; i++)
+        {
+            arr[i] = "Огонь: " + i + "%";
+        }
+
+        return arr;
+    }
+
+    private static string[] BuildMessagesCache()
+    {
+        string[] arr = new string[64];
+        for (int i = 0; i < arr.Length; i++)
+        {
+            arr[i] = "Ожидают ответа: " + i;
+        }
+
+        return arr;
     }
 }

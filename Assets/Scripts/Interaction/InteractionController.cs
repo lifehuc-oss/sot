@@ -1,10 +1,11 @@
 using System;
-using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 public class InteractionController : MonoBehaviour
 {
+    private const int MaxRaycastHits = 16;
+
     [Header("Interaction Settings")]
     [SerializeField] private float interactionDistance = 3f;
     [SerializeField] private Camera playerCamera;
@@ -16,11 +17,14 @@ public class InteractionController : MonoBehaviour
     [Header("Input Action (Optional Override)")]
     [SerializeField] private InputActionReference interactActionReference;
 
+    private readonly RaycastHit[] raycastHitsBuffer = new RaycastHit[MaxRaycastHits];
+
     private InputAction interactAction;
     private bool ownsInteractAction;
 
     private IInteractable currentInteractable;
     private IHoldInteractable activeHoldInteractable;
+    private string currentPromptText;
     private bool isInteractionEnabled = true;
 
     public bool IsInteractionEnabled => isInteractionEnabled;
@@ -29,6 +33,16 @@ public class InteractionController : MonoBehaviour
 
     private void Awake()
     {
+        if (playerCamera == null)
+        {
+            playerCamera = Camera.main;
+        }
+
+        if (interactionUI == null)
+        {
+            interactionUI = FindFirstObjectByType<InteractionUI>();
+        }
+
         InitializeInputAction();
     }
 
@@ -52,21 +66,32 @@ public class InteractionController : MonoBehaviour
         }
     }
 
+    private void Start()
+    {
+        if (playerCamera == null)
+        {
+            playerCamera = Camera.main;
+            if (playerCamera == null)
+            {
+                enabled = false;
+                return;
+            }
+        }
+
+        if (interactionUI == null)
+        {
+            interactionUI = FindFirstObjectByType<InteractionUI>();
+        }
+    }
+
     private void Update()
     {
-        if (!isInteractionEnabled)
+        if (!isInteractionEnabled || playerCamera == null)
         {
             return;
         }
 
-        // Наивная реализация прототипа: обращение к Camera.main и поиск UI каждый кадр
-        Camera activeCam = Camera.main != null ? Camera.main : playerCamera;
-        if (activeCam == null)
-        {
-            return;
-        }
-
-        CheckForInteractableNaive(activeCam);
+        CheckForInteractable();
         HandleInteraction();
     }
 
@@ -99,22 +124,52 @@ public class InteractionController : MonoBehaviour
         }
     }
 
-    private void CheckForInteractableNaive(Camera activeCam)
+    private void CheckForInteractable()
     {
-        // Аллоцирующий Physics.RaycastAll без LayerMask + сортировка через LINQ каждый кадр
-        Ray ray = new Ray(activeCam.transform.position, activeCam.transform.forward);
-        RaycastHit[] hits = Physics.RaycastAll(ray, interactionDistance);
-        RaycastHit[] sortedHits = hits.OrderBy(h => h.distance).ToArray();
-
         IInteractable foundInteractable = null;
-        for (int i = 0; i < sortedHits.Length; i++)
+
+        Ray ray = new Ray(playerCamera.transform.position, playerCamera.transform.forward);
+        int hitCount = Physics.RaycastNonAlloc(ray, raycastHitsBuffer, interactionDistance, interactionMask, QueryTriggerInteraction.Ignore);
+
+        if (hitCount > 0)
         {
-            IInteractable candidate = sortedHits[i].collider.GetComponentInParent<IInteractable>();
-            if (candidate != null)
+            float closestDist = float.MaxValue;
+            for (int i = 0; i < hitCount; i++)
             {
-                foundInteractable = candidate;
-                break;
+                float d = raycastHitsBuffer[i].distance;
+                if (d >= closestDist)
+                {
+                    continue;
+                }
+
+                Collider col = raycastHitsBuffer[i].collider;
+                if (col == null)
+                {
+                    continue;
+                }
+
+                IInteractable candidate = col.GetComponentInParent<IInteractable>();
+                if (candidate != null)
+                {
+                    closestDist = d;
+                    foundInteractable = candidate;
+                }
             }
+        }
+
+        if (ReferenceEquals(foundInteractable, currentInteractable))
+        {
+            if (currentInteractable != null)
+            {
+                string updatedText = currentInteractable.GetInteractionText();
+                if (!string.Equals(updatedText, currentPromptText, StringComparison.Ordinal))
+                {
+                    currentPromptText = updatedText;
+                    UpdatePromptUI(currentPromptText);
+                }
+            }
+
+            return;
         }
 
         if (activeHoldInteractable != null && !ReferenceEquals(foundInteractable, activeHoldInteractable))
@@ -124,23 +179,15 @@ public class InteractionController : MonoBehaviour
 
         currentInteractable = foundInteractable;
 
-        InteractionUI ui = interactionUI != null ? interactionUI : FindFirstObjectByType<InteractionUI>();
         if (currentInteractable != null)
         {
-            // Перезапись строки UI каждый кадр без кэширования предыдущего текста
-            string prompt = currentInteractable.GetInteractionText();
-            if (!string.IsNullOrEmpty(prompt))
-            {
-                ui?.ShowInteraction("[E] " + prompt);
-            }
-            else
-            {
-                ui?.HideInteraction();
-            }
+            currentPromptText = currentInteractable.GetInteractionText();
+            UpdatePromptUI(currentPromptText);
         }
         else
         {
-            ui?.HideInteraction();
+            currentPromptText = null;
+            interactionUI?.HideInteraction();
         }
     }
 
@@ -212,10 +259,27 @@ public class InteractionController : MonoBehaviour
         OnHoldStateChanged?.Invoke(false, 0f, string.Empty);
     }
 
+    private void UpdatePromptUI(string promptText)
+    {
+        if (string.IsNullOrEmpty(promptText))
+        {
+            interactionUI?.HideInteraction();
+        }
+        else
+        {
+            interactionUI?.ShowInteraction(promptText);
+        }
+    }
+
     private void ClearCurrentInteractable()
     {
+        if (currentInteractable == null && currentPromptText == null)
+        {
+            return;
+        }
+
         currentInteractable = null;
-        InteractionUI ui = interactionUI != null ? interactionUI : FindFirstObjectByType<InteractionUI>();
-        ui?.HideInteraction();
+        currentPromptText = null;
+        interactionUI?.HideInteraction();
     }
 }

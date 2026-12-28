@@ -3,6 +3,8 @@ using UnityEngine;
 
 public abstract class HobbyBase : MonoBehaviour, IInteractable
 {
+    private static readonly int DesaturationPropertyId = Shader.PropertyToID("_Desaturation");
+
     [Header("Hobby Core References")]
     [SerializeField] protected RoomStateManager roomStateManager;
     [SerializeField] protected FireController fireController;
@@ -12,6 +14,7 @@ public abstract class HobbyBase : MonoBehaviour, IInteractable
     [SerializeField] protected float fireReductionAmount = 25f;
     [SerializeField] protected float desaturationFadeSpeed = 1.6f;
 
+    private MaterialPropertyBlock propertyBlock;
     private float targetDesaturation;
 
     public bool IsBurnedOut { get; protected set; }
@@ -29,6 +32,8 @@ public abstract class HobbyBase : MonoBehaviour, IInteractable
 
     protected virtual void Awake()
     {
+        propertyBlock = new MaterialPropertyBlock();
+
         if (targetRenderers == null || targetRenderers.Length == 0)
         {
             targetRenderers = GetComponentsInChildren<Renderer>(true);
@@ -63,13 +68,17 @@ public abstract class HobbyBase : MonoBehaviour, IInteractable
 
     protected virtual void Update()
     {
+        if (Mathf.Approximately(CurrentDesaturation, targetDesaturation))
+        {
+            return;
+        }
+
         CurrentDesaturation = Mathf.MoveTowards(
             CurrentDesaturation,
             targetDesaturation,
             desaturationFadeSpeed * Time.deltaTime
         );
 
-        // Наивная реализация прототипа: обращение к r.material каждый кадр (ломает батчинг)
         ApplyDesaturationToRenderers(CurrentDesaturation);
     }
 
@@ -166,7 +175,7 @@ public abstract class HobbyBase : MonoBehaviour, IInteractable
 
     private void ApplyDesaturationToRenderers(float value)
     {
-        if (targetRenderers == null)
+        if (targetRenderers == null || propertyBlock == null)
         {
             return;
         }
@@ -179,7 +188,9 @@ public abstract class HobbyBase : MonoBehaviour, IInteractable
                 continue;
             }
 
-            r.material.SetFloat("_Desaturation", value);
+            r.GetPropertyBlock(propertyBlock);
+            propertyBlock.SetFloat(DesaturationPropertyId, value);
+            r.SetPropertyBlock(propertyBlock);
         }
     }
 }
