@@ -31,7 +31,7 @@ Material:
     m_Floats:
     - _AmbientStrength: 0.32
     - _Desaturation: 0
-    - _VertexJitter: 160
+    - _VertexJitter: 0.08
     m_Colors:
     - _BaseColor: {r: 0.92, g: 0.86, b: 0.76, a: 1}
   m_BuildTextureStacks: []
