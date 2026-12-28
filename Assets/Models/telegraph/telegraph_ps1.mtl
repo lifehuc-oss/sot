@@ -1,0 +1,7 @@
+# PS1 Low-Poly Telegraph Key Material
+newmtl PS1_Telegraph_Mat
+Ka 0.25 0.25 0.25
+Kd 1.0 1.0 1.0
+Ks 0.15 0.15 0.15
+Ns 24.0
+map_Kd telegraph_ps1_texture.png
